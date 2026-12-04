@@ -889,6 +889,23 @@ describe("following a running message", () => {
     expect(app.broken["m1"]).toBeUndefined();
   });
 
+  it("goes on from the last event seen when its chat is opened again, not from the first", async () => {
+    const app = await load();
+    const T = { key: "thread:T", kind: "thread" as const, thread: "T", title: "", updated: "" };
+    fake.Node.Thread.mockImplementation(async (th: string) => th === "T" ? [msg("m1", "T", "running")] : [msg("o1", th, "done")]);
+    fake.Node.Events.mockResolvedValue([]);
+    await app.open(T);
+    fake.emit("events:m1", { events: evs(1, 5) });
+    const turn = app.turns["m1"];
+    await app.open({ key: "thread:O", kind: "thread", thread: "O", title: "", updated: "" });
+    expect(app.turns["m1"]).toBeUndefined();
+    await app.open(T);
+    expect(app.turns["m1"]).toBe(turn); // shown at once, as it was
+    expect(fake.Node.Follow).toHaveBeenLastCalledWith("m1", 5, expect.any(Number));
+    fake.emit("events:m1", { events: evs(6, 1) });
+    expect(app.turns["m1"].last).toBe(6);
+  });
+
   it("gives up after a few tries and shows the stream as broken, no endless loop", async () => {
     vi.useFakeTimers();
     const app = await load();

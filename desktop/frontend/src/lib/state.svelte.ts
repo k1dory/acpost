@@ -46,6 +46,8 @@ export type Limits = { max_body: number; max_files: number; max_files_size: numb
 /** A page of a message's events, as the node gives them at most (store.MaxPage): a full page means
  * there may be more. */
 export const eventsPage = 500;
+/** How many turns of chats left are kept to be shown at once when opened again. */
+const keptTurns = 40;
 /** Codes of a stream that will not come back by asking again. */
 const lasting = new Set(["not_found", "invalid", "refused", "unsupported"]);
 /** How many times a broken stream is asked again (1 s, 2 s, … 30 s apart) before it is given up. */
@@ -83,6 +85,9 @@ class App {
   history = $state<Segment[]>([]);       // a session's or sandbox's conversation before acpost
   historyLoading = $state(false);
   turns = $state<Record<string, Turn>>({});
+  // Turns read before, kept when their chat is left: opened again, a turn goes on from the last
+  // event it has (an agent working for hours is not read again from its first event). Most recent last.
+  private kept = new Map<string, Turn>();
   rev = $state(0);
   focus = $state<string>("");
   tab = $state<PanelTab>(savedTab());
@@ -541,6 +546,8 @@ class App {
     this.openedArtifacts = [];
     for (const [id, { off, sub }] of this.unsub) { off(); Node.Unfollow(id, sub); }
     this.unsub.clear();
+    for (const [id, t] of Object.entries(this.turns)) { this.kept.delete(id); this.kept.set(id, t); }
+    while (this.kept.size > keptTurns) this.kept.delete(this.kept.keys().next().value!);
     this.followedAt.clear(); // another chat (or this one opened again): what it did meanwhile is not shown in the IDE
     this.msgs = [];
     this.history = [];
@@ -613,7 +620,7 @@ class App {
 
   watch(m: Msg) {
     if (!m.to.startsWith("agent:")) return;
-    const t = (this.turns[m.id] ??= new Turn());
+    const t = (this.turns[m.id] ??= this.kept.get(m.id) ?? new Turn());
     if (final(m.state)) this.readEvents(m.id, t);
     else this.follow(m.id, t, 0);
   }
